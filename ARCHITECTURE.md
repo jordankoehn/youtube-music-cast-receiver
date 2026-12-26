@@ -50,7 +50,7 @@ sink; anything downstream (room correction, mixing, routing) is independent.
 | mpv | system package | Actual audio decoder/output. One long-lived process with `--idle=yes`; the receiver sends JSON commands over a Unix socket (`Mpv` class). |
 | State file | `<YMCR_DATA_DIR>/state.json` | Atomic JSON snapshot of the pairing code, status, senders, track, position/duration and error. Optional `onState` callback gives integrations every update without reading the file. |
 | Web page | [`lib/web.js`](lib/web.js), [`lib/web/`](lib/web/) | Tiny built-in, read-only HTTP server (Node `http`) serving the static status page (`status.html`, `status.css`, `status.js`): `GET /` pairing page, `GET /api/state` JSON snapshot; no control endpoints. Bound to `YMCR_WEB_HOST`:`YMCR_WEB_PORT` (default `127.0.0.1:8787`, `0` disables). |
-| Tests | [`test/youtube-receiver.js`](test/youtube-receiver.js), [`test/web.js`](test/web.js), [`test/cli.js`](test/cli.js) | Real `MPVPlayer` state machine with stub `yt-cast-receiver` and fake mpv JSON IPC; web page/API; CLI option parsing. |
+| Tests | [`test/youtube-receiver.js`](test/youtube-receiver.js), [`test/web.js`](test/web.js), [`test/worker.js`](test/worker.js), [`test/cli.js`](test/cli.js) | Real `MPVPlayer` state machine with stub `yt-cast-receiver` and fake mpv JSON IPC; web page/API; yt-dlp worker failure handling; CLI option parsing. |
 
 `start(opts)` accepts `{ onState(state) }`. The core writes `state.json` and
 then invokes the hook with the same plain object; exceptions in a hook are
@@ -376,7 +376,7 @@ clone it (`npm install` creates `node_modules` there).
 | `lib/yt-cast.js`, `lib/datastore.js` | `yt-cast-receiver` loader and `FileDataStore` |
 | `lib/web.js`, `lib/web/status.{html,css,js}` | Built-in read-only status/pairing page, static assets and `/api/state` endpoint |
 | `ytdlp-worker.py` | Persistent yt-dlp helper |
-| `test/youtube-receiver.js`, `test/helpers/`, `test/web.js`, `test/cli.js` | Receiver core orchestrator plus child test scripts/stubs, web page and CLI tests |
+| `test/youtube-receiver.js`, `test/helpers/`, `test/web.js`, `test/worker.js`, `test/cli.js` | Receiver core orchestrator plus child test scripts/stubs, web page, worker and CLI tests |
 | `<YMCR_DATA_DIR>/state.json` | Published state (pairing code, status, senders, track, pos/dur, error) |
 | `<YMCR_DATA_DIR>/datastore.json` | yt-cast-receiver session/screen identity |
 | `<YMCR_DATA_DIR>/volume.json` | Remembered cast volume when persistence is on |
@@ -446,6 +446,8 @@ RoomCurve receiver add-on JSON (`receivers/youtube-music.json`).
   state file writes.
 - `node test/web.js` — status/pairing page (`/`) and `/api/state`, headers,
   method restrictions, 404 and disabled-port mode.
+- `node test/worker.js` — early-exiting yt-dlp worker and late stdin writes fail
+  gracefully without an unhandled EPIPE.
 - `node test/cli.js` — `--help`, `--version`, unknown options.
 
 ## Caveats

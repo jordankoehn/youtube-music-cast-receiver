@@ -9,7 +9,7 @@
   },
   "scripts": {
     "start": "node bin/youtube-music-cast-receiver.js",
-    "test": "node test/youtube-receiver.js && node test/web.js && node test/cli.js"
+    "test": "node test/youtube-receiver.js && node test/web.js && node test/cli.js && node test/worker.js"
   },
   "dependencies": {
     "yt-cast-receiver": "github:kennycoder/yt-cast-receiver#83c94c86f937185cb2fe5a1e8f2b654c39bf633e",

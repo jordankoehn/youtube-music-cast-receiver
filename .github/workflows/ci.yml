@@ -20,3 +20,5 @@ jobs:
         run: node test/web.js
       - name: CLI option parsing
         run: node test/cli.js
+      - name: yt-dlp worker process handling
+        run: node test/worker.js

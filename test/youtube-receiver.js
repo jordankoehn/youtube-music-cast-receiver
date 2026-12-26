@@ -10,6 +10,10 @@ const { spawn } = require('node:child_process');
 const root = path.join(__dirname, '..');
 const helpers = path.join(__dirname, 'helpers');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'roomcurve-ytrec-'));
+// Run from a copy of lib/ so repo/node_modules cannot shadow the temp stub
+// yt-cast-receiver or pull in the real volumio-yt-support (network/Deno).
+const receiverLib = path.join(dir, 'receiver', 'lib');
+fs.cpSync(path.join(root, 'lib'), receiverLib, { recursive: true });
 
 // Stub yt-cast-receiver: Player.play/pause/stop/next/getState follow the real
 // library (dist/lib/Player.js) closely enough to see the emitted states.
@@ -35,7 +39,7 @@ for (const name of ['run-core-tests.js', 'run-volume-disabled-tests.js', 'run-no
 
 const baseEnv = {
   NODE_PATH: path.join(dir, 'node_modules'),
-  YMCR_TEST_RECEIVER: path.join(root, 'lib', 'receiver.js'),
+  YMCR_TEST_RECEIVER: path.join(receiverLib, 'receiver.js'),
   YMCR_AUDIO_DEVICE: 'null',
   YMCR_YTDLP: fakeYtDlp,
   YMCR_YTDLP_WORKER: path.join(dir, 'nonexistent.py'),

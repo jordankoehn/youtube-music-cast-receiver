@@ -212,7 +212,7 @@ WantedBy=default.target
 
 ```bash
 npm test
-# or: node test/youtube-receiver.js && node test/cli.js
+# or: node test/youtube-receiver.js && node test/web.js && node test/cli.js && node test/worker.js
 ```
 
 The receiver test runs the real `MPVPlayer` with a stub `yt-cast-receiver` and
@@ -220,8 +220,9 @@ a fake mpv over a temp JSON IPC socket, covering the end-of-track sequence,
 preload/soft-stop/queue cache, volume persistence and control, cookie parsing,
 Innertube fallback and the state file. `test/youtube-receiver.js` prepares the
 isolated temp environment and runs the child checks in `test/helpers/`.
-`test/web.js` checks the status page/assets and its JSON API; the CLI test
-checks help/version/errors.
+`test/web.js` checks the status page/assets and its JSON API; `test/worker.js`
+checks early-exiting/dead yt-dlp worker handling; the CLI test checks
+help/version/errors.
 
 ## License
 

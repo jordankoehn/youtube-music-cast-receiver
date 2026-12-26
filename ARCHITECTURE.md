@@ -20,7 +20,7 @@ PulseAudio/PipeWire sink (or a configured audio device).
         │
         │  Player interface (play, pause, stop, seek, volume, next, previous)
         ▼
- MPVPlayer  (lib/receiver.js)
+ MPVPlayer  (lib/player.js)
         │  resolve stream URL: volumio-yt-support (Innertube) → yt-dlp worker → yt-dlp
         ▼
  mpv  --audio-device=<optional> --input-ipc-server=…   (persistent process, JSON IPC)
@@ -39,8 +39,14 @@ sink; anything downstream (room correction, mixing, routing) is independent.
 | Piece | Where | Role |
 |---|---|---|
 | CLI | [`bin/youtube-music-cast-receiver.js`](bin/youtube-music-cast-receiver.js) | Parses options (`--name`, `--data-dir`, `--audio-device`, `--volume`, `--cookies`, …), exports them as `YMCR_*` and starts the core. |
-| Receiver core | [`lib/receiver.js`](lib/receiver.js) | Exports `MPVPlayer`, `Mpv`, `CachedPlaylistRequestHandler`, `parseVolume`, `parseCookieText`, `state`, `writeState`, `formatCode` and `start({ onState })`. Creates `YouTubeCastReceiver`, handles pairing code/state, `MPVPlayer` playback, stream resolution and mpv JSON IPC. |
-| Persistent yt-dlp worker | [`ytdlp-worker.py`](ytdlp-worker.py) | Imports `yt_dlp` once and answers JSON lines `{"id": "VIDEO_ID", "cookies"?: path, "cookie_header"?: header}` on stdin/stdout with `{"id", "url", "error"}`. Avoids the ~4–5 s Python import on every fallback resolution (important on slow ARM boards). |
+| Receiver entry | [`lib/receiver.js`](lib/receiver.js) | Orchestrates the receiver and exports `MPVPlayer`, `Mpv`, `CachedPlaylistRequestHandler`, `parseVolume`, `parseCookieText`, `state`, `writeState`, `formatCode` and `start({ onState })`. Creates `YouTubeCastReceiver`, wires state/dial/senders and the pairing-code service. |
+| Player | [`lib/player.js`](lib/player.js) | `MPVPlayer` implementation: playback state, preload/soft stop/queue integration, volume and position. |
+| mpv process | [`lib/mpv.js`](lib/mpv.js) | `Mpv` class: persistent mpv process and JSON IPC over a Unix socket. |
+| Stream resolver | [`lib/stream-resolver.js`](lib/stream-resolver.js) | Innertube via `volumio-yt-support` first, then the yt-dlp worker and binary fallback; in-flight/shared URL cache. |
+| Queue cache | [`lib/queue-handler.js`](lib/queue-handler.js) | `CachedPlaylistRequestHandler`: preloaded previous/next queue lookups. |
+| State and config | [`lib/state.js`](lib/state.js), [`lib/config.js`](lib/config.js) | Atomic `state.json` writer, `formatCode`, `YMCR_*` config, cookie parsing and volume persistence. |
+| yt-cast-receiver loader | [`lib/yt-cast.js`](lib/yt-cast.js), [`lib/datastore.js`](lib/datastore.js) | `yt-cast-receiver` dependency loader and file-backed `FileDataStore`. |
+| Persistent yt-dlp worker | [`lib/ytdlp-worker.js`](lib/ytdlp-worker.js), [`ytdlp-worker.py`](ytdlp-worker.py) | Manages the Python worker that imports `yt_dlp` once and answers JSON lines `{"id": "VIDEO_ID", "cookies"?: path, "cookie_header"?: header}` on stdin/stdout with `{"id", "url", "error"}`. Avoids the ~4–5 s Python import on every fallback resolution (important on slow ARM boards). |
 | mpv | system package | Actual audio decoder/output. One long-lived process with `--idle=yes`; the receiver sends JSON commands over a Unix socket (`Mpv` class). |
 | State file | `<YMCR_DATA_DIR>/state.json` | Atomic JSON snapshot of the pairing code, status, senders, track, position/duration and error. Optional `onState` callback gives integrations every update without reading the file. |
 | Web page | [`lib/web.js`](lib/web.js) | Tiny built-in, read-only HTTP server (Node `http`): `GET /` status/pairing page, `GET /api/state` JSON snapshot; no control endpoints. Bound to `YMCR_WEB_HOST`:`YMCR_WEB_PORT` (default `127.0.0.1:8787`, `0` disables). |
@@ -71,7 +77,7 @@ systemd unit.
   (the `dep/volumio-yt-support-2.1.1.tgz` tarball pinned in `package.json`) —
   its `InnertubeFactory` / `YT.VideoInfo` resolve a watch URL to a direct audio
   stream URL. Used first in `makeLoader().innertubeUrl()` in
-  `lib/receiver.js`; it also generates PoTokens (`generatePoToken`) and can
+  `lib/stream-resolver.js`; it also generates PoTokens (`generatePoToken`) and can
   forward the phone's `ctt` credential-transfer token for age-restricted
   tracks.
 - **[yt-dlp](https://github.com/yt-dlp/yt-dlp)** — fallback when Innertube
@@ -81,7 +87,7 @@ systemd unit.
 - **mpv** with `--no-video --idle=yes` and optionally
   `--audio-device=<device>` — the actual audio decoder/output. One long-lived
   process; the receiver talks to it with JSON commands over a Unix socket
-  (`Mpv` class in `lib/receiver.js`). Without `YMCR_AUDIO_DEVICE` mpv uses the
+  (`Mpv` class in `lib/mpv.js`). Without `YMCR_AUDIO_DEVICE` mpv uses the
   system default PulseAudio/PipeWire (or ALSA) sink.
 - Plain Node.js `http`/`net`/`child_process` for the rest; no Electron and no
   browser is involved in the receiver.
@@ -102,7 +108,7 @@ plugin, and it is independent of Volumio:
   worker as a fallback stream resolver.
 - **Different player backend.** volumio-ytcr plugs a `Player` into Volumio's
   playback engine and MPD/volumio state. This project's `MPVPlayer`
-  (`lib/receiver.js`) controls its own persistent `mpv` process over JSON IPC
+  (`lib/player.js`) controls its own persistent `mpv` process over JSON IPC
   and sends audio to the configured sink (system default, or e.g.
   `pulse/roomcurve` for the RoomCurve OS add-on).
 - **Same origin, separate code.** No volumio-ytcr source code is embedded;
@@ -355,7 +361,15 @@ clone it (`npm install` creates `node_modules` there).
 | Path | Content |
 |---|---|
 | `bin/youtube-music-cast-receiver.js` | CLI entry (`--help`, options set `YMCR_*`) |
-| `lib/receiver.js` | Receiver core and library API (`start({ onState })`) |
+| `lib/receiver.js` | Receiver entry/orchestrator and library API (`start({ onState })`) |
+| `lib/player.js` | `MPVPlayer` playback, preload/soft stop/queue integration, volume and position |
+| `lib/mpv.js` | `Mpv` persistent process and JSON IPC |
+| `lib/stream-resolver.js` | Innertube + yt-dlp stream resolution and URL cache |
+| `lib/ytdlp-worker.js` | Persistent yt-dlp Python worker manager |
+| `lib/queue-handler.js` | Cached queue previous/next handler |
+| `lib/state.js` | Atomic `state.json` writer, `state`, `writeState`, `formatCode` |
+| `lib/config.js` | `YMCR_*` config, cookie parsing and volume persistence |
+| `lib/yt-cast.js`, `lib/datastore.js` | `yt-cast-receiver` loader and `FileDataStore` |
 | `lib/web.js` | Built-in read-only status/pairing HTML page and `/api/state` endpoint |
 | `ytdlp-worker.py` | Persistent yt-dlp helper |
 | `test/youtube-receiver.js`, `test/web.js`, `test/cli.js` | Receiver core, web page and CLI tests |

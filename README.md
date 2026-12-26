@@ -124,11 +124,27 @@ no effect.
 ### Optional account cookies (uploaded music)
 
 Uploaded YouTube Music tracks are private videos tied to the account; public
-tracks work without a cookie. Export cookies while logged into YouTube
-(Firefox: **Get cookies.txt LOCALLY** → Export Netscape) or copy a single
-`Cookie: ...` header line, save it as `cookies.txt` (or pass `--cookies`).
-For yt-dlp's fallback use the Netscape format. Cookies are credentials and
-expire; keep the file private (`0600`).
+tracks work without a cookie. Copy the `Cookie` request header from your
+browser's developer tools — no cookie export extension or Netscape file is
+needed (a Netscape `cookies.txt` export is still accepted if you already have
+one).
+
+1. Open <https://music.youtube.com> while signed in (a private/incognito
+   window works best).
+2. Press `F12` (`Ctrl+Shift+I` / `Cmd+Option+I` also works) to open Chrome
+   DevTools or Firefox Web Developer Tools, open the **Network** tab, and
+   reload the page.
+3. Select a request named `browse` or `next` (filter by `browse`/`next` if the
+   list is long, or choose **Fetch/XHR** in Chrome).
+4. Open **Headers** → **Request Headers**, find **Cookie**, right-click it and
+   copy its value: **Copy value** in Chrome, **Copy → Value** in Firefox.
+   Copy the whole line; it must include `SAPISID` and `__Secure-3PAPISID`.
+   Don't use the per-cookie rows from the Application/Storage panel.
+5. Save that single line as `cookies.txt` or pass it with `--cookies`. A
+   leading `Cookie:` prefix is accepted and the receiver strips it.
+
+Cookies are credentials and expire; keep the file private (`0600`) and copy a
+fresh header when playback stops working.
 
 ## State file and integration API
 

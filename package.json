@@ -1,0 +1,21 @@
+{
+  "name": "youtube-music-cast-receiver",
+  "version": "1.0.0",
+  "description": "Headless YouTube / YouTube Music cast target for Linux using yt-cast-receiver + mpv",
+  "license": "GPL-3.0-or-later",
+  "main": "lib/receiver.js",
+  "bin": {
+    "youtube-music-cast-receiver": "bin/youtube-music-cast-receiver.js"
+  },
+  "scripts": {
+    "start": "node bin/youtube-music-cast-receiver.js",
+    "test": "node test/youtube-receiver.js && node test/cli.js"
+  },
+  "dependencies": {
+    "yt-cast-receiver": "github:kennycoder/yt-cast-receiver#83c94c86f937185cb2fe5a1e8f2b654c39bf633e",
+    "volumio-yt-support": "https://raw.githubusercontent.com/patrickkfkan/volumio-ytcr/7a315b3/dep/volumio-yt-support-2.1.1.tgz"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

@@ -1,0 +1,188 @@
+# youtube-music-cast-receiver
+
+A headless **YouTube / YouTube Music cast target** for Linux PCs, built on
+[`yt-cast-receiver`](https://github.com/patrickkfkan/yt-cast-receiver) and
+`mpv`. It advertises itself on the home network as a TV (SSDP/DIAL + YouTube
+Lounge), prints the TV pairing code, and plays the cast audio through mpv to
+the **system default PulseAudio/PipeWire sink** (or an audio device you
+choose, e.g. `pulse/roomcurve`).
+
+It is designed both as a standalone tool (`youtube-music-cast-receiver` CLI)
+and as a library: integrations can pass an `onState` hook and target their own
+sink/UI. The RoomCurve OS add-on
+[`roomcurve-os-youtube-music-cast-receiver`](../roomcurve-os-youtube-music-cast-receiver)
+uses it with `--audio-device pulse/roomcurve` and publishes its state in the
+RoomCurve receiver add-ons box.
+
+> **Unofficial integration:** the YouTube Lounge/DIAL session, Innertube
+> (`volumio-yt-support`) and `yt-dlp` stream resolution are not official
+> YouTube APIs and can stop working or go against YouTube's terms. Use on a
+> trusted home network at your own risk.
+
+## Features
+
+- Cast from the YouTube / YouTube Music phone app ("Watch on TV" / Cast).
+- DIAL discovery (port 8099 by default) and TV pairing code.
+- Configurable mpv audio output: omitted = system default sink, or any
+  `mpv --audio-device` value (`pulse/...`, `alsa/...`, etc.).
+- Optional account cookies for uploaded/private YouTube Music library tracks
+  (Netscape `cookies.txt` for yt-dlp; a Cookie header is accepted too).
+- Cast volume bar controls: initial volume (`--volume`, default 100%),
+  remember last volume across sessions/restarts on by default
+  (`--no-volume-persist` resets to `--volume` on every reconnect), and fixed
+  max volume ignoring the phone bar (`--no-volume-control`).
+- Fast track changes: preloaded next track in mpv's playlist, soft stop for
+  manual Next/Previous, cached queue lookups, no `PAUSED`/`STOPPED` flash
+  between tracks, and `LOADING` at the real end position at end of track.
+- Innertube (with PoToken + `ctt`) first, persistent `yt-dlp` worker and
+  binary fallback.
+- Writes `state.json` with pairing code, status, senders, track and error; an
+  `onState` hook is available for integrations.
+
+## Requirements
+
+- Linux with Node.js >= 18 and `mpv`.
+- `python3` with `yt-dlp` (`pip install --user yt-dlp` or distro package) or
+  `yt-dlp` on PATH for the fallback.
+- `npm install` (the two dependencies are pinned in `package.json`: the
+  `screenIdSecret` fork of `yt-cast-receiver` and `volumio-yt-support`).
+
+`yt-cast-receiver` builds its `dist/` during `npm install` (its `prepare`
+script runs `tsc`). If your npm skips prepared scripts for git dependencies,
+run `npx tsc -p node_modules/yt-cast-receiver/tsconfig.json` or install the
+fork checkout manually.
+
+## Run
+
+```bash
+npm install
+node bin/youtube-music-cast-receiver.js
+# or: npm start
+```
+
+By default it plays on the system default PulseAudio/PipeWire sink, data lives
+in `~/.local/share/youtube-music-cast-receiver/`, and the pairing code is
+printed in the log:
+
+```
+=== PAIRING CODE === 123 456 789 012
+```
+
+On the phone: YouTube / YouTube Music → Cast / Watch on TV → Enter TV code.
+The code also rotates and is saved in `state.json`.
+
+Useful options (see `--help` for all):
+
+```bash
+youtube-music-cast-receiver \
+  --name "Living Room" \
+  --audio-device pulse/roomcurve \
+  --data-dir /var/lib/roomcurve/youtube \
+  --volume 50 \
+  --cookies /path/to/cookies.txt
+```
+
+Every option has a `YMCR_*` environment equivalent (also handy for systemd
+units):
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `YMCR_NAME` | `YouTube Music Cast` | Advertised name in the Cast list |
+| `YMCR_DATA_DIR` | `$XDG_DATA_HOME/youtube-music-cast-receiver` | State/datastore/volume/cookie directory |
+| `YMCR_AUDIO_DEVICE` | empty | mpv `--audio-device` value; empty = system default sink |
+| `YMCR_DIAL_PORT` | `8099` | DIAL/SSDP port |
+| `YMCR_VOLUME` | `100` | Initial cast volume percentage (0–100) |
+| `YMCR_VOLUME_PERSIST` | `1` | `0` = return to `YMCR_VOLUME` on every reconnect |
+| `YMCR_VOLUME_CONTROL` | `1` | `0` = ignore phone volume bar, stay at 100% |
+| `YMCR_COOKIES` | `$YMCR_DATA_DIR/cookies.txt` | Optional account cookie file |
+| `YMCR_MPV_SOCK` | `$TMPDIR/youtube-music-cast-receiver-mpv.sock` | mpv JSON IPC socket |
+| `YMCR_YTDLP` | `yt-dlp` | yt-dlp binary |
+| `YMCR_YTDLP_WORKER` | bundled `ytdlp-worker.py` | Persistent Python worker |
+| `YMCR_YTDLP_PY` | empty | Extra `PYTHONPATH` for the worker |
+| `YMCR_LOG_LEVEL` | `info` | yt-cast-receiver log level |
+
+### Volume
+
+The volume bar in the YouTube / YouTube Music app is the receiver volume.
+`--volume` / `YMCR_VOLUME` sets the starting value; a change from the phone is
+applied to mpv and saved to `volume.json` (unless `--no-volume-persist`) and
+restored after restarts if the configured default did not change. With
+`--no-volume-control` the phone value is ignored, mpv stays at 100% unmuted
+and the receiver echoes 100% back; the app still shows its slider, it just has
+no effect.
+
+### Optional account cookies (uploaded music)
+
+Uploaded YouTube Music tracks are private videos tied to the account; public
+tracks work without a cookie. Export cookies while logged into YouTube
+(Firefox: **Get cookies.txt LOCALLY** → Export Netscape) or copy a single
+`Cookie: ...` header line, save it as `cookies.txt` (or pass `--cookies`).
+For yt-dlp's fallback use the Netscape format. Cookies are credentials and
+expire; keep the file private (`0600`).
+
+## State file and integration API
+
+The receiver writes `<YMCR_DATA_DIR>/state.json` atomically:
+
+```json
+{
+  "code": "123 456 789 012",
+  "updated": 1790000000000,
+  "status": "running",
+  "senders": ["Phone"],
+  "track": { "id": "...", "title": "...", "artist": "..." },
+  "pos": 0,
+  "dur": 0,
+  "error": null,
+  "name": "YouTube Music Cast"
+}
+```
+
+`status` is `running` (ready), `playing`, `paused`, `loading`, `idle`/`stopped`
+or `error`. Integrations can load the library and pass a state hook:
+
+```js
+const receiver = require('./lib/receiver.js');
+receiver.start({
+  onState: state => {
+    // called after every state.json write (pairing code, playback state, error)
+    console.log(state.code, state.status, state.track);
+  }
+});
+```
+
+The CLI itself configures the core through `YMCR_*` environment variables
+(`bin/youtube-music-cast-receiver.js` sets them from its options), so a
+wrapper can also spawn the CLI or set the environment itself.
+
+## Running under systemd (example user unit)
+
+```ini
+[Unit]
+Description=YouTube Music cast receiver
+After=pipewire-pulse.service
+
+[Service]
+ExecStart=/usr/bin/node /opt/youtube-music-cast-receiver/bin/youtube-music-cast-receiver.js --name "Living Room"
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target
+```
+
+## Tests
+
+```bash
+npm test
+# or: node test/youtube-receiver.js && node test/cli.js
+```
+
+The receiver test runs the real `MPVPlayer` with a stub `yt-cast-receiver` and
+a fake mpv over a temp JSON IPC socket, covering the end-of-track sequence,
+preload/soft-stop/queue cache, volume persistence and control, cookie parsing,
+Innertube fallback and the state file. The CLI test checks help/version/errors.
+
+## License
+
+GPL-3.0-or-later. See `LICENSE.txt`.

@@ -10,9 +10,12 @@ choose, e.g. `pulse/roomcurve`).
 It is designed both as a standalone tool (`youtube-music-cast-receiver` CLI)
 and as a library: integrations can pass an `onState` hook and target their own
 sink/UI. The RoomCurve OS add-on
-[`roomcurve-os-youtube-music-cast-receiver`](../roomcurve-os-youtube-music-cast-receiver)
+[`roomcurve-os-youtube-music-cast-receiver`](https://github.com/jordankoehn/roomcurve-os-youtube-music-cast-receiver)
 uses it with `--audio-device pulse/roomcurve` and publishes its state in the
 RoomCurve receiver add-ons box.
+
+See [`ARCHITECTURE.md`](ARCHITECTURE.md) for the detailed design, request
+flow, stream resolution, volume/cookies, state file and integration API.
 
 > **Unofficial integration:** the YouTube Lounge/DIAL session, Innertube
 > (`volumio-yt-support`) and `yt-dlp` stream resolution are not official

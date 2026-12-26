@@ -373,7 +373,7 @@ clone it (`npm install` creates `node_modules` there).
 | `lib/yt-cast.js`, `lib/datastore.js` | `yt-cast-receiver` loader and `FileDataStore` |
 | `lib/web.js`, `lib/web/status.{html,css,js}` | Built-in read-only status/pairing page, static assets and `/api/state` endpoint |
 | `ytdlp-worker.py` | Persistent yt-dlp helper |
-| `test/youtube-receiver.js`, `test/web.js`, `test/cli.js` | Receiver core, web page and CLI tests |
+| `test/youtube-receiver.js`, `test/helpers/`, `test/web.js`, `test/cli.js` | Receiver core orchestrator plus child test scripts/stubs, web page and CLI tests |
 | `<YMCR_DATA_DIR>/state.json` | Published state (pairing code, status, senders, track, pos/dur, error) |
 | `<YMCR_DATA_DIR>/datastore.json` | yt-cast-receiver session/screen identity |
 | `<YMCR_DATA_DIR>/volume.json` | Remembered cast volume when persistence is on |
@@ -434,10 +434,9 @@ RoomCurve receiver add-on JSON (`receivers/youtube-music.json`).
 
 `npm test` runs:
 
-- `node test/youtube-receiver.js` — loads the real `MPVPlayer` with a stub
-  `yt-cast-receiver` (mirroring the real `Player`/`Playlist` state machine
-  and request-handler call) and a fake mpv speaking JSON IPC over a temp
-  socket: password pairing-code format, end-of-track sequence (`LOADING` at
+- `node test/youtube-receiver.js` — sets up an isolated stub `yt-cast-receiver`,
+  fake mpv JSON IPC and fake yt-dlp, then runs the child checks in
+  `test/helpers/`: pairing-code format, end-of-track sequence (`LOADING` at
   `pos == dur`, no `PAUSED`/`STOPPED`, next track at 0), user pause/stop and
   end-of-queue behaviour, preload/append/playlist-next, queue cache hits,
   volume defaults/persistence/control and `volume.json`, cookie parsing and

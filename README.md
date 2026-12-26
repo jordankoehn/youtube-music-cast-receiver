@@ -198,8 +198,10 @@ npm test
 The receiver test runs the real `MPVPlayer` with a stub `yt-cast-receiver` and
 a fake mpv over a temp JSON IPC socket, covering the end-of-track sequence,
 preload/soft-stop/queue cache, volume persistence and control, cookie parsing,
-Innertube fallback and the state file. `test/web.js` checks the status/pairing
-page and its JSON API; the CLI test checks help/version/errors.
+Innertube fallback and the state file. `test/youtube-receiver.js` prepares the
+isolated temp environment and runs the child checks in `test/helpers/`.
+`test/web.js` checks the status page/assets and its JSON API; the CLI test
+checks help/version/errors.
 
 ## License
 

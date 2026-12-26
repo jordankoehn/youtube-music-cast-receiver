@@ -56,11 +56,42 @@ flow, stream resolution, volume/cookies, state file and integration API.
   `yt-dlp` on PATH for the fallback.
 - `npm install` (the two dependencies are pinned in `package.json`: the
   `screenIdSecret` fork of `yt-cast-receiver` and `volumio-yt-support`).
+- LAN access from the phone: allow **TCP 8099** (or `YMCR_DIAL_PORT`) and
+  **UDP 1900** for DIAL/SSDP discovery, and allow outbound HTTPS to YouTube.
 
 `yt-cast-receiver` builds its `dist/` during `npm install` (its `prepare`
 script runs `tsc`). If your npm skips prepared scripts for git dependencies,
 run `npx tsc -p node_modules/yt-cast-receiver/tsconfig.json` or install the
 fork checkout manually.
+
+### Firewall and LAN discovery
+
+The phone discovers the receiver by its configured name (`YMCR_NAME`, default
+`YouTube Music Cast`) through DIAL/SSDP and then talks to the DIAL HTTP
+endpoint on TCP 8099. Open both on the receiver host's firewall:
+
+- **UFW:**
+
+  ```bash
+  sudo ufw allow 1900/udp comment 'SSDP/DIAL discovery'
+  sudo ufw allow 8099/tcp comment 'YouTube cast receiver DIAL'
+  ```
+
+- **firewalld:**
+
+  ```bash
+  sudo firewall-cmd --permanent --add-port=1900/udp
+  sudo firewall-cmd --permanent --add-port=8099/tcp
+  sudo firewall-cmd --reload
+  ```
+
+If you change `--dial-port` / `YMCR_DIAL_PORT`, allow that TCP port instead of
+8099. Phone and receiver must be on the same LAN without client isolation or
+VLAN separation for SSDP multicast to work. If discovery cannot be enabled,
+you can still connect manually with **Link with TV code** using the code
+printed in the log; outbound HTTPS to YouTube is required either way. Keep
+these ports on the trusted LAN and do not expose the receiver to the public
+internet.
 
 ## Run
 

@@ -205,7 +205,9 @@ audio URL:
 
 A failed resolution is not cached forever; errors set `state.error` and are
 logged. Network access needed: HTTPS to YouTube (Lounge, Innertube,
-googlevideo) and DIAL/SSDP port 8099 on the LAN.
+googlevideo) and, on the LAN, TCP 8099 (`YMCR_DIAL_PORT`) for DIAL plus UDP 1900
+for SSDP multicast discovery. If SSDP cannot be allowed, the TV pairing code
+can be entered through YouTube's **Link with TV code** flow instead.
 
 ### Volume
 
@@ -458,7 +460,8 @@ RoomCurve receiver add-on JSON (`receivers/youtube-music.json`).
 - **yt-dlp** must be recent: old distro packages can be refused by YouTube;
   install a current release or point `YMCR_YTDLP`/`YMCR_YTDLP_PY` at one.
 - **Network**: HTTPS access to YouTube (Lounge, Innertube, googlevideo CDNs)
-  is required. DIAL/SSDP and port 8099 are exposed on the LAN; keep the
+  is required. On the LAN, allow TCP 8099 (or the configured
+  `YMCR_DIAL_PORT`) for DIAL and UDP 1900 for SSDP discovery; keep the
   receiver off the public internet.
 - **One cast at a time**: DIAL advertises a single device name on port 8099;
   do not run a second receiver on the same host with the same port.

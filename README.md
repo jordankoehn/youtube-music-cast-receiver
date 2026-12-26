@@ -34,9 +34,13 @@ flow, stream resolution, volume/cookies, state file and integration API.
   remember last volume across sessions/restarts on by default
   (`--no-volume-persist` resets to `--volume` on every reconnect), and fixed
   max volume ignoring the phone bar (`--no-volume-control`).
-- Fast track changes: preloaded next track in mpv's playlist, soft stop for
-  manual Next/Previous, cached queue lookups, no `PAUSED`/`STOPPED` flash
-  between tracks, and `LOADING` at the real end position at end of track.
+- Gapless consecutive-track playback (`mpv --gapless-audio=weak`): the next
+  track is preloaded in mpv's playlist, so natural end-of-track transitions
+  are gapless when the streams use compatible audio parameters (mpv falls back
+  cleanly for different formats).
+- Fast track changes: soft stop for manual Next/Previous, cached queue
+  lookups, no `PAUSED`/`STOPPED` flash between tracks, and `LOADING` at the
+  real end position at end of track.
 - Innertube (with PoToken + `ctt`) first, persistent `yt-dlp` worker and
   binary fallback.
 - Writes `state.json` with pairing code, status, senders, track and error; an

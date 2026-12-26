@@ -84,11 +84,13 @@ systemd unit.
   fails: the persistent Python worker first, then the `yt-dlp` binary
   (`YMCR_YTDLP`, default `yt-dlp` on PATH). Recent versions are required;
   old distro packages (e.g. Debian 13's 2025.04) are refused by YouTube.
-- **mpv** with `--no-video --idle=yes` and optionally
+- **mpv** with `--no-video --idle=yes --gapless-audio=weak` and optionally
   `--audio-device=<device>` — the actual audio decoder/output. One long-lived
   process; the receiver talks to it with JSON commands over a Unix socket
   (`Mpv` class in `lib/mpv.js`). Without `YMCR_AUDIO_DEVICE` mpv uses the
-  system default PulseAudio/PipeWire (or ALSA) sink.
+  system default PulseAudio/PipeWire (or ALSA) sink. `--gapless-audio=weak`
+  gives gapless transitions between preloaded tracks with compatible audio
+  parameters while falling back cleanly when formats differ.
 - Plain Node.js `http`/`net`/`child_process` for the rest; no Electron and no
   browser is involved in the receiver.
 
@@ -334,7 +336,8 @@ nearly instantaneous:
   `file-loaded`, ~10 ms later). `loadUrl()` asks mpv for `playlist` and sees
   the preloaded entry is already current (`already on …`); no command is
   sent and the waiting `file-loaded` is the one mpv just emitted. Measured
-  43 ms `eof` → `PLAYING`.
+  43 ms `eof` → `PLAYING`. With mpv's `--gapless-audio=weak`, the preloaded
+  entry continues seamlessly when the audio parameters match.
 - **Something else** (user picks a track, queue changes): `loadUrl()` uses
   `loadfile … replace` (which empties mpv's playlist). Queue events
   (`playlistUpdated`, `playlistSet`, `videoSelected`, `videoRemoved`,

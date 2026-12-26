@@ -21,9 +21,20 @@ function freePort() {
     assert.equal(r.status, 200);
     const html = await r.text();
     assert.match(html, /YouTube Music Cast Receiver/);
-    assert.match(html, /\/api\/state/);
+    assert.match(html, /href="\/status\.css"/);
+    assert.match(html, /src="\/status\.js"/);
     assert.match(r.headers.get('content-security-policy') || '', /default-src 'none'/);
+    assert.match(r.headers.get('content-security-policy') || '', /script-src 'self'/);
     assert.match(PAGE, /Enter TV code/);
+
+    let asset = await fetch(web.url + 'status.css');
+    assert.equal(asset.status, 200);
+    assert.match(asset.headers.get('content-type') || '', /text\/css/);
+    assert.match(await asset.text(), /--bg/);
+    asset = await fetch(web.url + 'status.js');
+    assert.equal(asset.status, 200);
+    assert.match(asset.headers.get('content-type') || '', /javascript/);
+    assert.match(await asset.text(), /\/api\/state/);
 
     r = await fetch(web.url + 'api/state');
     assert.equal(r.status, 200);

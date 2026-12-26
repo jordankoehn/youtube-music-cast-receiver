@@ -163,9 +163,10 @@ receiver.start({
 
 The receiver core is split into focused modules under `lib/`:
 `receiver.js` wires everything and exposes `start({ onState })`, `player.js`
-implements `MPVPlayer`, `mpv.js` owns the persistent mpv IPC process,
-`stream-resolver.js` and `ytdlp-worker.js` resolve streams, `queue-handler.js`
-caches queue lookups, and `state.js`/`config.js` handle state and settings.
+and `player-preload.js` implement `MPVPlayer`, `mpv.js` owns the persistent
+mpv IPC process, `stream-resolver.js` and `ytdlp-worker.js` resolve streams,
+`queue-handler.js` caches queue lookups, `state.js`/`config.js` handle state
+and settings, and `web.js` plus `web/status.*` serve the optional status page.
 
 The CLI itself configures the core through `YMCR_*` environment variables
 (`bin/youtube-music-cast-receiver.js` sets them from its options), so a

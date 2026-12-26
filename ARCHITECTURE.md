@@ -40,7 +40,7 @@ sink; anything downstream (room correction, mixing, routing) is independent.
 |---|---|---|
 | CLI | [`bin/youtube-music-cast-receiver.js`](bin/youtube-music-cast-receiver.js) | Parses options (`--name`, `--data-dir`, `--audio-device`, `--volume`, `--cookies`, …), exports them as `YMCR_*` and starts the core. |
 | Receiver entry | [`lib/receiver.js`](lib/receiver.js) | Orchestrates the receiver and exports `MPVPlayer`, `Mpv`, `CachedPlaylistRequestHandler`, `parseVolume`, `parseCookieText`, `state`, `writeState`, `formatCode` and `start({ onState })`. Creates `YouTubeCastReceiver`, wires state/dial/senders and the pairing-code service. |
-| Player | [`lib/player.js`](lib/player.js) | `MPVPlayer` implementation: playback state, preload/soft stop/queue integration, volume and position. |
+| Player | [`lib/player.js`](lib/player.js), [`lib/player-preload.js`](lib/player-preload.js) | `MPVPlayer` implementation: playback state, preload/soft stop/queue integration, volume and position. |
 | mpv process | [`lib/mpv.js`](lib/mpv.js) | `Mpv` class: persistent mpv process and JSON IPC over a Unix socket. |
 | Stream resolver | [`lib/stream-resolver.js`](lib/stream-resolver.js) | Innertube via `volumio-yt-support` first, then the yt-dlp worker and binary fallback; in-flight/shared URL cache. |
 | Queue cache | [`lib/queue-handler.js`](lib/queue-handler.js) | `CachedPlaylistRequestHandler`: preloaded previous/next queue lookups. |
@@ -49,7 +49,7 @@ sink; anything downstream (room correction, mixing, routing) is independent.
 | Persistent yt-dlp worker | [`lib/ytdlp-worker.js`](lib/ytdlp-worker.js), [`ytdlp-worker.py`](ytdlp-worker.py) | Manages the Python worker that imports `yt_dlp` once and answers JSON lines `{"id": "VIDEO_ID", "cookies"?: path, "cookie_header"?: header}` on stdin/stdout with `{"id", "url", "error"}`. Avoids the ~4–5 s Python import on every fallback resolution (important on slow ARM boards). |
 | mpv | system package | Actual audio decoder/output. One long-lived process with `--idle=yes`; the receiver sends JSON commands over a Unix socket (`Mpv` class). |
 | State file | `<YMCR_DATA_DIR>/state.json` | Atomic JSON snapshot of the pairing code, status, senders, track, position/duration and error. Optional `onState` callback gives integrations every update without reading the file. |
-| Web page | [`lib/web.js`](lib/web.js) | Tiny built-in, read-only HTTP server (Node `http`): `GET /` status/pairing page, `GET /api/state` JSON snapshot; no control endpoints. Bound to `YMCR_WEB_HOST`:`YMCR_WEB_PORT` (default `127.0.0.1:8787`, `0` disables). |
+| Web page | [`lib/web.js`](lib/web.js), [`lib/web/`](lib/web/) | Tiny built-in, read-only HTTP server (Node `http`) serving the static status page (`status.html`, `status.css`, `status.js`): `GET /` pairing page, `GET /api/state` JSON snapshot; no control endpoints. Bound to `YMCR_WEB_HOST`:`YMCR_WEB_PORT` (default `127.0.0.1:8787`, `0` disables). |
 | Tests | [`test/youtube-receiver.js`](test/youtube-receiver.js), [`test/web.js`](test/web.js), [`test/cli.js`](test/cli.js) | Real `MPVPlayer` state machine with stub `yt-cast-receiver` and fake mpv JSON IPC; web page/API; CLI option parsing. |
 
 `start(opts)` accepts `{ onState(state) }`. The core writes `state.json` and
@@ -362,7 +362,8 @@ clone it (`npm install` creates `node_modules` there).
 |---|---|
 | `bin/youtube-music-cast-receiver.js` | CLI entry (`--help`, options set `YMCR_*`) |
 | `lib/receiver.js` | Receiver entry/orchestrator and library API (`start({ onState })`) |
-| `lib/player.js` | `MPVPlayer` playback, preload/soft stop/queue integration, volume and position |
+| `lib/player.js` | `MPVPlayer` playback, soft stop, volume and position |
+| `lib/player-preload.js` | Prefetch/preload and queue-change handling for `MPVPlayer` |
 | `lib/mpv.js` | `Mpv` persistent process and JSON IPC |
 | `lib/stream-resolver.js` | Innertube + yt-dlp stream resolution and URL cache |
 | `lib/ytdlp-worker.js` | Persistent yt-dlp Python worker manager |
@@ -370,7 +371,7 @@ clone it (`npm install` creates `node_modules` there).
 | `lib/state.js` | Atomic `state.json` writer, `state`, `writeState`, `formatCode` |
 | `lib/config.js` | `YMCR_*` config, cookie parsing and volume persistence |
 | `lib/yt-cast.js`, `lib/datastore.js` | `yt-cast-receiver` loader and `FileDataStore` |
-| `lib/web.js` | Built-in read-only status/pairing HTML page and `/api/state` endpoint |
+| `lib/web.js`, `lib/web/status.{html,css,js}` | Built-in read-only status/pairing page, static assets and `/api/state` endpoint |
 | `ytdlp-worker.py` | Persistent yt-dlp helper |
 | `test/youtube-receiver.js`, `test/web.js`, `test/cli.js` | Receiver core, web page and CLI tests |
 | `<YMCR_DATA_DIR>/state.json` | Published state (pairing code, status, senders, track, pos/dur, error) |

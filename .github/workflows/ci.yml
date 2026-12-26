@@ -16,5 +16,7 @@ jobs:
           node-version: 22
       - name: Receiver state machine, volume, cookies and state file
         run: node test/youtube-receiver.js
+      - name: Status/pairing web page
+        run: node test/web.js
       - name: CLI option parsing
         run: node test/cli.js

@@ -28,6 +28,10 @@ Options:
   --ytdlp-py <dir>          Directory containing the yt_dlp Python package
   --ytdlp-worker <file>     Path to ytdlp-worker.py
   --log-level <level>       yt-cast-receiver log level (default: info)
+  --web-host <host>         Bind address for the status/pairing page (default: 127.0.0.1;
+                            use 0.0.0.0 to open it from another device)
+  --web-port <port>         Status/pairing page port (default: 8787, 0 = disabled)
+  --no-web                  Disable the status/pairing web page
   -h, --help                Show this help
   -v, --version             Show version
 `;
@@ -63,6 +67,9 @@ function parseArgs(args) {
       case '--ytdlp-py': set('YMCR_YTDLP_PY', path.resolve(next())); break;
       case '--ytdlp-worker': set('YMCR_YTDLP_WORKER', path.resolve(next())); break;
       case '--log-level': set('YMCR_LOG_LEVEL', next()); break;
+      case '--web-host': set('YMCR_WEB_HOST', next()); break;
+      case '--web-port': set('YMCR_WEB_PORT', next()); break;
+      case '--no-web': set('YMCR_WEB_PORT', '0'); break;
       default: throw new Error('unknown option: ' + args[i]);
     }
   }

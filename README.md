@@ -41,6 +41,9 @@ flow, stream resolution, volume/cookies, state file and integration API.
   binary fallback.
 - Writes `state.json` with pairing code, status, senders, track and error; an
   `onState` hook is available for integrations.
+- Built-in read-only status/pairing web page at `http://127.0.0.1:8787/`
+  (configurable host/port, can be disabled with `--no-web` / `--web-port 0`):
+  shows the TV code, status, connected senders, current track and errors.
 
 ## Requirements
 
@@ -64,7 +67,9 @@ node bin/youtube-music-cast-receiver.js
 ```
 
 By default it plays on the system default PulseAudio/PipeWire sink, data lives
-in `~/.local/share/youtube-music-cast-receiver/`, and the pairing code is
+in `~/.local/share/youtube-music-cast-receiver/`, the status/pairing page is at
+`http://127.0.0.1:8787/` (use `--web-host 0.0.0.0` to view it from another
+device on the LAN, or `--no-web` to disable it), and the pairing code is
 printed in the log:
 
 ```
@@ -103,6 +108,8 @@ units):
 | `YMCR_YTDLP_WORKER` | bundled `ytdlp-worker.py` | Persistent Python worker |
 | `YMCR_YTDLP_PY` | empty | Extra `PYTHONPATH` for the worker |
 | `YMCR_LOG_LEVEL` | `info` | yt-cast-receiver log level |
+| `YMCR_WEB_HOST` | `127.0.0.1` | Status/pairing page bind address (`0.0.0.0` for LAN access) |
+| `YMCR_WEB_PORT` | `8787` | Status/pairing page port (`0` disables the page) |
 
 ### Volume
 
@@ -184,7 +191,8 @@ npm test
 The receiver test runs the real `MPVPlayer` with a stub `yt-cast-receiver` and
 a fake mpv over a temp JSON IPC socket, covering the end-of-track sequence,
 preload/soft-stop/queue cache, volume persistence and control, cookie parsing,
-Innertube fallback and the state file. The CLI test checks help/version/errors.
+Innertube fallback and the state file. `test/web.js` checks the status/pairing
+page and its JSON API; the CLI test checks help/version/errors.
 
 ## License
 

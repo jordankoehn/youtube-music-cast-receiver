@@ -43,7 +43,8 @@ sink; anything downstream (room correction, mixing, routing) is independent.
 | Persistent yt-dlp worker | [`ytdlp-worker.py`](ytdlp-worker.py) | Imports `yt_dlp` once and answers JSON lines `{"id": "VIDEO_ID", "cookies"?: path, "cookie_header"?: header}` on stdin/stdout with `{"id", "url", "error"}`. Avoids the ~4–5 s Python import on every fallback resolution (important on slow ARM boards). |
 | mpv | system package | Actual audio decoder/output. One long-lived process with `--idle=yes`; the receiver sends JSON commands over a Unix socket (`Mpv` class). |
 | State file | `<YMCR_DATA_DIR>/state.json` | Atomic JSON snapshot of the pairing code, status, senders, track, position/duration and error. Optional `onState` callback gives integrations every update without reading the file. |
-| Tests | [`test/youtube-receiver.js`](test/youtube-receiver.js), [`test/cli.js`](test/cli.js) | Real `MPVPlayer` state machine with stub `yt-cast-receiver` and fake mpv JSON IPC; CLI option parsing. |
+| Web page | [`lib/web.js`](lib/web.js) | Tiny built-in, read-only HTTP server (Node `http`): `GET /` status/pairing page, `GET /api/state` JSON snapshot; no control endpoints. Bound to `YMCR_WEB_HOST`:`YMCR_WEB_PORT` (default `127.0.0.1:8787`, `0` disables). |
+| Tests | [`test/youtube-receiver.js`](test/youtube-receiver.js), [`test/web.js`](test/web.js), [`test/cli.js`](test/cli.js) | Real `MPVPlayer` state machine with stub `yt-cast-receiver` and fake mpv JSON IPC; web page/API; CLI option parsing. |
 
 `start(opts)` accepts `{ onState(state) }`. The core writes `state.json` and
 then invokes the hook with the same plain object; exceptions in a hook are
@@ -125,9 +126,12 @@ plugin, and it is independent of Volumio:
    `senders`, `track`, `pos`, `dur`, `error`, `name`. It is also printed in
    the log: `=== PAIRING CODE === 123 456 789 012`.
    The code rotates and a fresh one is emitted when the phone asks for it.
-3. The CLI displays the log on stdout; integrations can read `state.json` or
-   use the `onState` hook. For example, the RoomCurve OS add-on writes a
-   generic receiver add-on JSON box from the hook.
+3. The pairing code is visible in the log on stdout, on the built-in web page
+   (`http://127.0.0.1:8787/` by default; `--web-host 0.0.0.0` for LAN access;
+   read-only, no control endpoints), in `state.json`, and through the
+   `onState` hook. For example, the RoomCurve OS add-on writes a generic
+   receiver add-on JSON box from the hook and disables the web page with
+   `YMCR_WEB_PORT=0`.
 4. On the phone: YouTube / YouTube Music → Watch on TV → Enter TV code.
 
 `state.json` is written atomically (`.tmp` + rename). `status` is `stopped` /
@@ -352,8 +356,9 @@ clone it (`npm install` creates `node_modules` there).
 |---|---|
 | `bin/youtube-music-cast-receiver.js` | CLI entry (`--help`, options set `YMCR_*`) |
 | `lib/receiver.js` | Receiver core and library API (`start({ onState })`) |
+| `lib/web.js` | Built-in read-only status/pairing HTML page and `/api/state` endpoint |
 | `ytdlp-worker.py` | Persistent yt-dlp helper |
-| `test/youtube-receiver.js`, `test/cli.js` | Receiver core and CLI tests |
+| `test/youtube-receiver.js`, `test/web.js`, `test/cli.js` | Receiver core, web page and CLI tests |
 | `<YMCR_DATA_DIR>/state.json` | Published state (pairing code, status, senders, track, pos/dur, error) |
 | `<YMCR_DATA_DIR>/datastore.json` | yt-cast-receiver session/screen identity |
 | `<YMCR_DATA_DIR>/volume.json` | Remembered cast volume when persistence is on |
@@ -387,6 +392,8 @@ variable before loading the core:
 | `YMCR_YTDLP_WORKER` | bundled `ytdlp-worker.py` | Persistent Python worker |
 | `YMCR_YTDLP_PY` | empty | Extra `PYTHONPATH` for the worker's `yt_dlp` |
 | `YMCR_LOG_LEVEL` | `info` | yt-cast-receiver log level |
+| `YMCR_WEB_HOST` | `127.0.0.1` | Status/pairing page bind address (`0.0.0.0` for LAN access) |
+| `YMCR_WEB_PORT` | `8787` | Status/pairing page port (`0` disables the page) |
 
 The library API is:
 
@@ -420,6 +427,8 @@ RoomCurve receiver add-on JSON (`receivers/youtube-music.json`).
   end-of-queue behaviour, preload/append/playlist-next, queue cache hits,
   volume defaults/persistence/control and `volume.json`, cookie parsing and
   state file writes.
+- `node test/web.js` — status/pairing page (`/`) and `/api/state`, headers,
+  method restrictions, 404 and disabled-port mode.
 - `node test/cli.js` — `--help`, `--version`, unknown options.
 
 ## Caveats
@@ -438,6 +447,11 @@ RoomCurve receiver add-on JSON (`receivers/youtube-music.json`).
   default PulseAudio/PipeWire sink; if the desktop changes the default sink,
   the receiver follows it. Set `YMCR_AUDIO_DEVICE=pulse/<sink>` (or another
   mpv device) for a fixed output.
+- **Web page exposure**: the status/pairing page is read-only (pairing code,
+  status, senders, track, error; no secrets other than the TV code). It binds
+  to `127.0.0.1` by default; with `YMCR_WEB_HOST=0.0.0.0` anyone on the LAN
+  can view the code. Set `YMCR_WEB_PORT=0` to disable it (e.g. when another UI
+  already shows the state, as with the RoomCurve OS add-on).
 - **Unofficial protocol**: YouTube Lounge/Innertube/yt-dlp can change or
   break without notice and may conflict with YouTube's terms of service; this
   is not an official Google/YouTube product.

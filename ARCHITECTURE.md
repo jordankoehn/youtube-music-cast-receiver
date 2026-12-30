@@ -213,14 +213,16 @@ retried with a fresh URL.
 `makeLoader()` resolves a `videoId` (and any phone `context`) to a direct
 audio URL:
 
-Innertube URLs are validated with `probeOpenRange()` (`lib/http-probe.js`):
-it sends a GET with `Range: bytes=0-` and reads only the response headers,
-because some videos (notably made-for-kids tracks) answer mpv's open-ended
-Range request with HTTP 403 even though the same URL works for bounded ranges.
-When the probe rejects an Innertube URL the resolver falls back to yt-dlp
-immediately, so prefetching the next track gets a playable URL instead of
-failing at the transition. If yt-dlp also fails, the original Innertube URL is
-kept so the player can still try it.
+Innertube URLs are validated with `probePlayable()` (`lib/http-probe.js`): it
+checks an open-ended `Range: bytes=0-` GET (mpv) and a plain GET (MPD's curl
+input), reading only response headers. Some videos (notably made-for-kids
+tracks) answer these with HTTP 403 even though bounded ranges work. When the
+probe rejects an Innertube URL the resolver falls back to yt-dlp immediately,
+so prefetching the next track gets a playable URL instead of failing at the
+transition. yt-dlp is asked for `player_client=android_vr,web_music,tv` so its
+URLs also work for plain GETs; the worker and binary fallback use the same
+client preference. If yt-dlp also fails, the original Innertube URL is kept so
+the player can still try it.
 
 The resolver cache is keyed by video id; a forced yt-dlp retry replaces the
 cached entry, and a late result from an older in-flight resolution cannot
@@ -418,7 +420,7 @@ clone it (`npm install` creates `node_modules` there).
 | `lib/mpd-client.js` | Minimal MPD protocol client (`MpdClient`, quoting/parsing) |
 | `lib/mpv.js` | `Mpv` persistent process and JSON IPC |
 | `lib/stream-resolver.js` | Innertube + yt-dlp stream resolution, Range validation and URL cache |
-| `lib/http-probe.js` | Open-ended Range request probe for player compatibility |
+| `lib/http-probe.js` | Open-ended Range + plain GET probes for player compatibility |
 | `lib/ytdlp-worker.js` | Persistent yt-dlp Python worker manager |
 | `lib/queue-handler.js` | Cached queue previous/next handler |
 | `lib/state.js` | Atomic `state.json` writer, `state`, `writeState`, `formatCode` |

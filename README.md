@@ -48,11 +48,12 @@ flow, stream resolution, volume/cookies, state file and integration API.
   lookups, no `PAUSED`/`STOPPED` flash between tracks, and `LOADING` at the
   real end position at end of track.
 - Innertube (with PoToken + `ctt`) first, persistent `yt-dlp` worker and
-  binary fallback. Innertube URLs are checked with the same open-ended
-  `Range: bytes=0-` request mpv uses; if rejected (HTTP 403 on some
-  made-for-kids tracks), the track resolves via yt-dlp during prefetch so the
-  preloaded next track is playable. A stream the player still cannot open is
-  retried once via yt-dlp.
+  binary fallback. Innertube URLs are checked with both the open-ended
+  `Range: bytes=0-` request mpv uses and a plain GET like MPD's curl input; if
+  either is rejected (HTTP 403 on some made-for-kids tracks), the track
+  resolves via yt-dlp (using `android_vr`/`web_music` clients whose URLs work
+  for both backends) during prefetch, so the preloaded next track is playable.
+  A stream the player still cannot open is retried once via yt-dlp.
 - Writes `state.json` with pairing code, status, senders, track and error; an
   `onState` hook is available for integrations.
 - Built-in read-only status/pairing web page at `http://127.0.0.1:8787/`

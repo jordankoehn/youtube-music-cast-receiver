@@ -23,6 +23,9 @@ def resolve(video_id, cookies=None, cookie_header=None):
         "no_warnings": True,
         "noplaylist": True,
         "format": "bestaudio/best",
+        # Avoid default TVHTML5 URLs: their googlevideo responses can reject
+        # MPD's plain GET / mpv's open-ended Range with HTTP 403.
+        "extractor_args": {"youtube": {"player_client": ["android_vr", "web_music", "tv"]}},
         "skip_download": True,
         "socket_timeout": 30,
     }

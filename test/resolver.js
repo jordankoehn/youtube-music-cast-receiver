@@ -6,7 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const http = require('node:http');
 const { spawnSync } = require('node:child_process');
-const { probeOpenRange } = require('../lib/http-probe.js');
+const { probeOpenRange, probePlainGet, probePlayable } = require('../lib/http-probe.js');
 
 const root = path.join(__dirname, '..');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ytrec-resolver-'));
@@ -31,14 +31,18 @@ fs.writeFileSync(fakeYtDlp, `#!/bin/sh\necho x >> "${countFile}"\necho "http://1
 function testRangeProbe() {
   return new Promise((resolve, reject) => {
     const server = http.createServer((req, res) => {
-      const ok = req.url === '/ok' && req.headers.range === 'bytes=0-';
-      res.writeHead(ok ? 206 : 403, { 'Content-Type': 'audio/webm' });
+      const openRange = req.headers.range === 'bytes=0-';
+      const ok = req.url === '/ok' || (req.url === '/range-only' && openRange);
+      res.writeHead(ok ? (openRange ? 206 : 200) : 403, { 'Content-Type': 'audio/webm' });
       res.end();
     });
     server.listen(0, '127.0.0.1', async () => {
       try {
         const port = server.address().port;
         assert.equal(await probeOpenRange(`http://127.0.0.1:${port}/ok`), true, 'open range accepted');
+        assert.equal(await probePlainGet(`http://127.0.0.1:${port}/ok`), true, 'plain GET accepted');
+        assert.equal(await probePlayable(`http://127.0.0.1:${port}/ok`), true, 'both accepted');
+        assert.equal(await probePlayable(`http://127.0.0.1:${port}/range-only`), false, 'plain GET rejection detected');
         assert.equal(await probeOpenRange(`http://127.0.0.1:${port}/blocked`), false, '403 rejected');
         resolve();
       } catch (e) { reject(e); } finally { server.close(); }

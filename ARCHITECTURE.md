@@ -44,7 +44,7 @@ sink; anything downstream (room correction, mixing, routing) is independent.
 | Player | [`lib/player.js`](lib/player.js), [`lib/player-preload.js`](lib/player-preload.js) | `CastPlayer` shared cast logic (playback state, preload/soft stop/queue integration, volume and position) with backend-neutral preloading; `MPVPlayer`/`MPDPlayer` bind the backends. |
 | MPD backend | [`lib/backends/mpd.js`](lib/backends/mpd.js), [`lib/mpd-client.js`](lib/mpd-client.js) | `MpdBackend` + minimal serialized MPD protocol client (`MpdClient`, command quoting/parsing). Connects to a running MPD (socket/TCP with stale-socket fallback, optional password), owns its queue/volume while active, uses `addid` preloading and `idle player` end-of-track detection; never spawns/kills MPD. |
 | mpv backend | [`lib/backends/mpv.js`](lib/backends/mpv.js), [`lib/mpv.js`](lib/mpv.js) | `MpvBackend` maps the cast operations/events onto mpv JSON IPC and its playlist; `Mpv` owns the persistent mpv process and Unix socket. |
-| Stream resolver | [`lib/stream-resolver.js`](lib/stream-resolver.js) | Innertube via `volumio-yt-support` first, then the yt-dlp worker and binary fallback; in-flight/shared URL cache. |
+| Stream resolver | [`lib/stream-resolver.js`](lib/stream-resolver.js), [`lib/http-probe.js`](lib/http-probe.js) | Innertube via `volumio-yt-support` first, validated for mpv's open-ended Range request, then the yt-dlp worker and binary fallback; in-flight/shared URL cache. |
 | Queue cache | [`lib/queue-handler.js`](lib/queue-handler.js) | `CachedPlaylistRequestHandler`: preloaded previous/next queue lookups. |
 | State and config | [`lib/state.js`](lib/state.js), [`lib/config.js`](lib/config.js) | Atomic `state.json` writer, `formatCode`, `YMCR_*` config, cookie parsing and volume persistence. |
 | yt-cast-receiver loader | [`lib/yt-cast.js`](lib/yt-cast.js), [`lib/datastore.js`](lib/datastore.js) | `yt-cast-receiver` dependency loader and file-backed `FileDataStore`. |
@@ -212,6 +212,15 @@ retried with a fresh URL.
 
 `makeLoader()` resolves a `videoId` (and any phone `context`) to a direct
 audio URL:
+
+Innertube URLs are validated with `probeOpenRange()` (`lib/http-probe.js`):
+it sends a GET with `Range: bytes=0-` and reads only the response headers,
+because some videos (notably made-for-kids tracks) answer mpv's open-ended
+Range request with HTTP 403 even though the same URL works for bounded ranges.
+When the probe rejects an Innertube URL the resolver falls back to yt-dlp
+immediately, so prefetching the next track gets a playable URL instead of
+failing at the transition. If yt-dlp also fails, the original Innertube URL is
+kept so the player can still try it.
 
 The resolver cache is keyed by video id; a forced yt-dlp retry replaces the
 cached entry, and a late result from an older in-flight resolution cannot
@@ -408,7 +417,8 @@ clone it (`npm install` creates `node_modules` there).
 | `lib/backends/mpd.js` | `MpdBackend`: MPD playback, preload, status/idle handling |
 | `lib/mpd-client.js` | Minimal MPD protocol client (`MpdClient`, quoting/parsing) |
 | `lib/mpv.js` | `Mpv` persistent process and JSON IPC |
-| `lib/stream-resolver.js` | Innertube + yt-dlp stream resolution and URL cache |
+| `lib/stream-resolver.js` | Innertube + yt-dlp stream resolution, Range validation and URL cache |
+| `lib/http-probe.js` | Open-ended Range request probe for player compatibility |
 | `lib/ytdlp-worker.js` | Persistent yt-dlp Python worker manager |
 | `lib/queue-handler.js` | Cached queue previous/next handler |
 | `lib/state.js` | Atomic `state.json` writer, `state`, `writeState`, `formatCode` |
@@ -416,7 +426,7 @@ clone it (`npm install` creates `node_modules` there).
 | `lib/yt-cast.js`, `lib/datastore.js` | `yt-cast-receiver` loader and `FileDataStore` |
 | `lib/web.js`, `lib/web/status.{html,css,js}` | Built-in read-only status/pairing page, static assets and `/api/state` endpoint |
 | `ytdlp-worker.py` | Persistent yt-dlp helper |
-| `test/youtube-receiver.js`, `test/mpd-receiver.js`, `test/helpers/`, `test/web.js`, `test/worker.js`, `test/cli.js` | Receiver core orchestrators (mpv + MPD backends) with child test scripts/stubs (fake mpv / fake MPD / fake yt-dlp), web page, worker and CLI tests |
+| `test/youtube-receiver.js`, `test/mpd-receiver.js`, `test/resolver.js`, `test/helpers/`, `test/web.js`, `test/worker.js`, `test/cli.js` | Receiver core orchestrators (mpv + MPD backends) with child test scripts/stubs (fake mpv / fake MPD / fake yt-dlp), stream resolver, web page, worker and CLI tests |
 | `YMCR_STATE_FILE` (default `<YMCR_DATA_DIR>/state.json`) | Published state (pairing code, status, senders, track, pos/dur, error); can point at tmpfs on OpenWrt |
 | `<YMCR_DATA_DIR>/datastore.json` | yt-cast-receiver session/screen identity |
 | `<YMCR_DATA_DIR>/volume.json` | Remembered cast volume when persistence is on |
@@ -494,6 +504,8 @@ RoomCurve receiver add-on JSON (`receivers/youtube-music.json`).
   and a fake MPD protocol server over a Unix socket: preload/auto-advance,
   pause/seek/stop, volume/mute, queue ownership and graceful close without
   killing MPD.
+- `node test/resolver.js` — open-ended Range probe (206 accepted, 403
+  rejected) and forced yt-dlp resolution with cache reuse.
 - `node test/web.js` — status/pairing page (`/`) and `/api/state`, headers,
   method restrictions, 404 and disabled-port mode.
 - `node test/worker.js` — early-exiting yt-dlp worker and late stdin writes fail

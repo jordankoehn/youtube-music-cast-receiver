@@ -48,7 +48,11 @@ flow, stream resolution, volume/cookies, state file and integration API.
   lookups, no `PAUSED`/`STOPPED` flash between tracks, and `LOADING` at the
   real end position at end of track.
 - Innertube (with PoToken + `ctt`) first, persistent `yt-dlp` worker and
-  binary fallback; a stream the player cannot open is retried once via yt-dlp.
+  binary fallback. Innertube URLs are checked with the same open-ended
+  `Range: bytes=0-` request mpv uses; if rejected (HTTP 403 on some
+  made-for-kids tracks), the track resolves via yt-dlp during prefetch so the
+  preloaded next track is playable. A stream the player still cannot open is
+  retried once via yt-dlp.
 - Writes `state.json` with pairing code, status, senders, track and error; an
   `onState` hook is available for integrations.
 - Built-in read-only status/pairing web page at `http://127.0.0.1:8787/`
@@ -298,7 +302,7 @@ WantedBy=default.target
 
 ```bash
 npm test
-# or: node test/youtube-receiver.js && node test/mpd-receiver.js && node test/web.js && node test/cli.js && node test/worker.js
+# or: node test/youtube-receiver.js && node test/mpd-receiver.js && node test/resolver.js && node test/web.js && node test/cli.js && node test/worker.js
 ```
 
 The receiver tests run the real `MPVPlayer` / `MPDPlayer` with a stub
@@ -307,8 +311,9 @@ server over a temp Unix socket, covering the end-of-track sequence,
 preload/soft-stop/queue cache, volume persistence and control, cookie parsing,
 Innertube fallback and the state file. `test/youtube-receiver.js` and
 `test/mpd-receiver.js` prepare the isolated temp environments and run the
-child checks in `test/helpers/`. `test/web.js` checks the status page/assets
-and its JSON API; `test/worker.js` checks early-exiting/dead yt-dlp worker
+child checks in `test/helpers/`. `test/resolver.js` checks the Range probe and
+forced yt-dlp fallback/cache. `test/web.js` checks the status page/assets and
+its JSON API; `test/worker.js` checks early-exiting/dead yt-dlp worker
 handling; the CLI test checks help/version/backend/errors.
 
 ## License

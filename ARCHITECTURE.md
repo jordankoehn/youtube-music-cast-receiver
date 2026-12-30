@@ -175,7 +175,10 @@ or `error`.
    `addid`, starts it with `playid`, and waits until MPD reports it playing
    (state `play`, matching song id, audio/elapsed advancing). `CastPlayer`
    then reads `duration`, seeks if needed, applies volume and unpauses. A
-   failed load is retried once after re-resolving the track with a fresh URL.
+   failed load is retried once via `yt-dlp` (`forceYtDlp`): re-running
+   Innertube can return the same kind of URL that failed to open (some videos
+   reject the player's unbounded HTTP Range request with 403, while yt-dlp's
+   TVHTML5 URL plays normally).
 4. While a track plays, `prefetchNext()` resolves the next video in the queue
    (`queue.getState().next` / `autoplay`) and `preloadTrack()` appends its URL
    to the backend queue (mpv `loadfile … append` + `playlist-next`, or MPD
@@ -209,6 +212,10 @@ retried with a fresh URL.
 
 `makeLoader()` resolves a `videoId` (and any phone `context`) to a direct
 audio URL:
+
+The resolver cache is keyed by video id; a forced yt-dlp retry replaces the
+cached entry, and a late result from an older in-flight resolution cannot
+overwrite a newer one.
 
 1. **Innertube via `volumio-yt-support`** — the wrapper is created with
    `locale` and, when a cookie file is configured, `account: { cookie }` so

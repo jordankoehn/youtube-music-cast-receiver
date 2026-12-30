@@ -48,7 +48,7 @@ flow, stream resolution, volume/cookies, state file and integration API.
   lookups, no `PAUSED`/`STOPPED` flash between tracks, and `LOADING` at the
   real end position at end of track.
 - Innertube (with PoToken + `ctt`) first, persistent `yt-dlp` worker and
-  binary fallback.
+  binary fallback; a stream the player cannot open is retried once via yt-dlp.
 - Writes `state.json` with pairing code, status, senders, track and error; an
   `onState` hook is available for integrations.
 - Built-in read-only status/pairing web page at `http://127.0.0.1:8787/`

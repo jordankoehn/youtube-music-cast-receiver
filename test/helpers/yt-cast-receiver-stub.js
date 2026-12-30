@@ -27,6 +27,9 @@ class Player extends EventEmitter {
     return ok;
   }
   async pause() { if (this.status !== PLAYER_STATUSES.PLAYING) return false; const ok = await this.doPause(); if (ok) await this.setStatus(PLAYER_STATUSES.PAUSED); return ok; }
+  async resume() { if (this.status !== PLAYER_STATUSES.PAUSED) return false; const ok = await this.doResume(); if (ok) await this.setStatus(PLAYER_STATUSES.PLAYING); return ok; }
+  async seek(position) { if (this.status !== PLAYER_STATUSES.PLAYING && this.status !== PLAYER_STATUSES.PAUSED) return false; const ok = await this.doSeek(position); if (ok) await this.notifyExternalStateChange(); return ok; }
+  async getPosition() { return this.doGetPosition(); }
   async setVolume(volume, AID) {
     const v = { ...volume };
     const previous = await this.getState();

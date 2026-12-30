@@ -1,5 +1,6 @@
 
 const net = require('net'), fs = require('fs');
+if (process.env.FAKE_MPV_ARGS) { try { fs.writeFileSync(process.env.FAKE_MPV_ARGS, JSON.stringify(process.argv.slice(2))); } catch (e) {} }
 const sockPath = process.argv.find(a => a.startsWith('--input-ipc-server=')).split('=')[1];
 try { fs.unlinkSync(sockPath); } catch (e) {}
 const srv = net.createServer(sock => {

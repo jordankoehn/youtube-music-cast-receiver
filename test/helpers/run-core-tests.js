@@ -54,6 +54,11 @@ const name = s => ({ [-1]: 'IDLE', 1: 'PLAYING', 2: 'PAUSED', 3: 'LOADING', 4: '
     if (id === 'trackB' && current.status === 1 && callsWhenBPlaying == null) callsWhenBPlaying = inner.calls;
   });
   await p.start();
+  {
+    const args = JSON.parse(fs.readFileSync(process.env.FAKE_MPV_ARGS, 'utf8'));
+    assert.ok(args.includes('--prefetch-playlist=yes'), 'mpv prefetches the queued next track: ' + JSON.stringify(args));
+    assert.ok(args.includes('--gapless-audio=weak'), 'mpv gapless audio enabled: ' + JSON.stringify(args));
+  }
   assert.deepEqual(await p.doGetVolume(), { level: 35, muted: false }, 'initial volume reported to the phone: ' + JSON.stringify(await p.doGetVolume()));
   await new Promise(r => setTimeout(r, 50));
   {

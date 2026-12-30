@@ -58,7 +58,8 @@ const child = spawn(process.execPath, [path.join(dir, 'run-core-tests.js')], {
     YMCR_DIAL_PORT: '0',
     YMCR_VOLUME_PERSIST: '',
     YMCR_VOLUME_CONTROL: '1',
-    FAKE_MPV_LOG: path.join(dir, 'mpv-cmds.log')
+    FAKE_MPV_LOG: path.join(dir, 'mpv-cmds.log'),
+    FAKE_MPV_ARGS: path.join(dir, 'mpv-args.json')
   }
 });
 child.on('exit', code => {

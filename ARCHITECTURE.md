@@ -2,8 +2,9 @@
 
 This page explains how `youtube-music-cast-receiver` is built and how its
 pieces fit together: a headless YouTube / YouTube Music cast target for Linux
-PCs using `yt-cast-receiver` and `mpv`, playing to the system default
-PulseAudio/PipeWire sink (or a configured audio device).
+PCs and OpenWrt using `yt-cast-receiver` and a playback backend: **mpv**
+(desktop, with optional `--audio-device`) or **MPD** (native on OpenWrt). The
+default `auto` picks mpv when installed, otherwise MPD.
 
 > **Unofficial integration:** the YouTube Lounge/DIAL protocol session,
 > Innertube (`volumio-yt-support`) and `yt-dlp` stream resolution are not
@@ -20,13 +21,13 @@ PulseAudio/PipeWire sink (or a configured audio device).
         │
         │  Player interface (play, pause, stop, seek, volume, next, previous)
         ▼
- MPVPlayer  (lib/player.js)
+ CastPlayer  (lib/player.js + lib/player-preload.js)
         │  resolve stream URL: volumio-yt-support (Innertube) → yt-dlp worker → yt-dlp
-        ▼
- mpv  --audio-device=<optional> --input-ipc-server=…   (persistent process, JSON IPC)
+        ├── MpvBackend (lib/backends/mpv.js) ──▶ persistent mpv process (JSON IPC)
+        └── MpdBackend (lib/backends/mpd.js) ──▶ existing MPD daemon (protocol socket/TCP)
         │
         ▼
- PulseAudio / PipeWire sink: system default, or YMCR_AUDIO_DEVICE (e.g. pulse/roomcurve)
+ audio output: mpv --audio-device / system sink, or MPD output configured in mpd.conf
 ```
 
 Everything runs as one ordinary Node.js process, usually in the foreground
@@ -38,19 +39,20 @@ sink; anything downstream (room correction, mixing, routing) is independent.
 
 | Piece | Where | Role |
 |---|---|---|
-| CLI | [`bin/youtube-music-cast-receiver.js`](bin/youtube-music-cast-receiver.js) | Parses options (`--name`, `--data-dir`, `--audio-device`, `--volume`, `--cookies`, …), exports them as `YMCR_*` and starts the core. |
-| Receiver entry | [`lib/receiver.js`](lib/receiver.js) | Orchestrates the receiver and exports `MPVPlayer`, `Mpv`, `CachedPlaylistRequestHandler`, `parseVolume`, `parseCookieText`, `state`, `writeState`, `formatCode` and `start({ onState })`. Creates `YouTubeCastReceiver`, wires state/dial/senders and the pairing-code service. |
-| Player | [`lib/player.js`](lib/player.js), [`lib/player-preload.js`](lib/player-preload.js) | `MPVPlayer` implementation: playback state, preload/soft stop/queue integration, volume and position. |
-| mpv process | [`lib/mpv.js`](lib/mpv.js) | `Mpv` class: persistent mpv process and JSON IPC over a Unix socket. |
+| CLI | [`bin/youtube-music-cast-receiver.js`](bin/youtube-music-cast-receiver.js) | Parses options (`--backend`, `--name`, `--data-dir`, `--state-file`, `--mpd-*`, `--audio-device`, `--volume`, `--cookies`, …), exports them as `YMCR_*` and starts the core. |
+| Receiver entry | [`lib/receiver.js`](lib/receiver.js) | Orchestrates the receiver and exports `MPVPlayer`, `MPDPlayer`, `CastPlayer`, `MpvBackend`, `MpdBackend`, `createPlayer`, `Mpv`, `CachedPlaylistRequestHandler`, `parseVolume`, `parseCookieText`, `state`, `writeState`, `formatCode` and `start({ onState })`. Creates `YouTubeCastReceiver`, wires state/dial/senders and the pairing-code service. |
+| Player | [`lib/player.js`](lib/player.js), [`lib/player-preload.js`](lib/player-preload.js) | `CastPlayer` shared cast logic (playback state, preload/soft stop/queue integration, volume and position) with backend-neutral preloading; `MPVPlayer`/`MPDPlayer` bind the backends. |
+| MPD backend | [`lib/backends/mpd.js`](lib/backends/mpd.js), [`lib/mpd-client.js`](lib/mpd-client.js) | `MpdBackend` + minimal serialized MPD protocol client (`MpdClient`, command quoting/parsing). Connects to a running MPD (socket/TCP with stale-socket fallback, optional password), owns its queue/volume while active, uses `addid` preloading and `idle player` end-of-track detection; never spawns/kills MPD. |
+| mpv backend | [`lib/backends/mpv.js`](lib/backends/mpv.js), [`lib/mpv.js`](lib/mpv.js) | `MpvBackend` maps the cast operations/events onto mpv JSON IPC and its playlist; `Mpv` owns the persistent mpv process and Unix socket. |
 | Stream resolver | [`lib/stream-resolver.js`](lib/stream-resolver.js) | Innertube via `volumio-yt-support` first, then the yt-dlp worker and binary fallback; in-flight/shared URL cache. |
 | Queue cache | [`lib/queue-handler.js`](lib/queue-handler.js) | `CachedPlaylistRequestHandler`: preloaded previous/next queue lookups. |
 | State and config | [`lib/state.js`](lib/state.js), [`lib/config.js`](lib/config.js) | Atomic `state.json` writer, `formatCode`, `YMCR_*` config, cookie parsing and volume persistence. |
 | yt-cast-receiver loader | [`lib/yt-cast.js`](lib/yt-cast.js), [`lib/datastore.js`](lib/datastore.js) | `yt-cast-receiver` dependency loader and file-backed `FileDataStore`. |
 | Persistent yt-dlp worker | [`lib/ytdlp-worker.js`](lib/ytdlp-worker.js), [`ytdlp-worker.py`](ytdlp-worker.py) | Manages the Python worker that imports `yt_dlp` once and answers JSON lines `{"id": "VIDEO_ID", "cookies"?: path, "cookie_header"?: header}` on stdin/stdout with `{"id", "url", "error"}`. Avoids the ~4–5 s Python import on every fallback resolution (important on slow ARM boards). |
 | mpv | system package | Actual audio decoder/output. One long-lived process with `--idle=yes`; the receiver sends JSON commands over a Unix socket (`Mpv` class). |
-| State file | `<YMCR_DATA_DIR>/state.json` | Atomic JSON snapshot of the pairing code, status, senders, track, position/duration and error. Optional `onState` callback gives integrations every update without reading the file. |
+| State file | `YMCR_STATE_FILE` (default `<YMCR_DATA_DIR>/state.json`) | Atomic JSON snapshot of the pairing code, status, senders, track, position/duration and error. Optional `onState` callback gives integrations every update without reading the file. On flash-based OpenWrt devices point this at tmpfs. |
 | Web page | [`lib/web.js`](lib/web.js), [`lib/web/`](lib/web/) | Tiny built-in, read-only HTTP server (Node `http`) serving the static status page (`status.html`, `status.css`, `status.js`): `GET /` pairing page, `GET /api/state` JSON snapshot; no control endpoints. Bound to `YMCR_WEB_HOST`:`YMCR_WEB_PORT` (default `127.0.0.1:8787`, `0` disables). |
-| Tests | [`test/youtube-receiver.js`](test/youtube-receiver.js), [`test/web.js`](test/web.js), [`test/worker.js`](test/worker.js), [`test/cli.js`](test/cli.js) | Real `MPVPlayer` state machine with stub `yt-cast-receiver` and fake mpv JSON IPC; web page/API; yt-dlp worker failure handling; CLI option parsing. |
+| Tests | [`test/youtube-receiver.js`](test/youtube-receiver.js), [`test/mpd-receiver.js`](test/mpd-receiver.js), [`test/web.js`](test/web.js), [`test/worker.js`](test/worker.js), [`test/cli.js`](test/cli.js) | Real `MPVPlayer`/`MPDPlayer` state machines with stub `yt-cast-receiver` and fake mpv JSON IPC / fake MPD protocol server; web page/API; yt-dlp worker failure handling; CLI option parsing. |
 
 `start(opts)` accepts `{ onState(state) }`. The core writes `state.json` and
 then invokes the hook with the same plain object; exceptions in a hook are
@@ -84,13 +86,22 @@ systemd unit.
   fails: the persistent Python worker first, then the `yt-dlp` binary
   (`YMCR_YTDLP`, default `yt-dlp` on PATH). Recent versions are required;
   old distro packages (e.g. Debian 13's 2025.04) are refused by YouTube.
-- **mpv** with `--no-video --idle=yes --gapless-audio=weak` and optionally
-  `--audio-device=<device>` — the actual audio decoder/output. One long-lived
-  process; the receiver talks to it with JSON commands over a Unix socket
-  (`Mpv` class in `lib/mpv.js`). Without `YMCR_AUDIO_DEVICE` mpv uses the
-  system default PulseAudio/PipeWire (or ALSA) sink. `--gapless-audio=weak`
-  gives gapless transitions between preloaded tracks with compatible audio
-  parameters while falling back cleanly when formats differ.
+- **MPD** (selected by `auto` when mpv is not installed; native on OpenWrt) — existing daemon, configured in
+  `mpd.conf`; the receiver connects over a local Unix socket (`YMCR_MPD_SOCKET`
+  or auto-detected `/run/mpd/socket`, `/var/run/mpd/socket`) or TCP
+  (`YMCR_MPD_HOST`/`YMCR_MPD_PORT`), optionally with `YMCR_MPD_PASSWORD`.
+  `MpdBackend` saves/restores MPD playback modes, clears/owns the queue while
+  playing, appends the next URL ahead of time with `addid`, uses `idle player`
+  for state changes, and reconnects on its own if MPD restarts. It never
+  spawns or kills MPD.
+- **mpv** (desktop; selected by `auto` when installed) with `--no-video --idle=yes
+  --gapless-audio=weak` and optionally `--audio-device=<device>` — the actual
+  audio decoder/output. One long-lived process; the receiver talks to it with
+  JSON commands over a Unix socket (`Mpv` class in `lib/mpv.js`). Without
+  `YMCR_AUDIO_DEVICE` mpv uses the system default PulseAudio/PipeWire (or
+  ALSA) sink. `--gapless-audio=weak` gives gapless transitions between
+  preloaded tracks with compatible audio parameters while falling back
+  cleanly when formats differ.
 - Plain Node.js `http`/`net`/`child_process` for the rest; no Electron and no
   browser is involved in the receiver.
 
@@ -109,10 +120,11 @@ plugin, and it is independent of Volumio:
   and PoToken/`ctt` handling. This project also keeps a persistent `yt-dlp`
   worker as a fallback stream resolver.
 - **Different player backend.** volumio-ytcr plugs a `Player` into Volumio's
-  playback engine and MPD/volumio state. This project's `MPVPlayer`
-  (`lib/player.js`) controls its own persistent `mpv` process over JSON IPC
-  and sends audio to the configured sink (system default, or e.g.
-  `pulse/roomcurve` for the RoomCurve OS add-on).
+  playback engine and MPD/volumio state. This project's `CastPlayer`
+  supports either its own persistent `mpv` process over JSON IPC
+  (`MpvBackend`, with `--audio-device`, e.g. `pulse/roomcurve` for the
+  RoomCurve OS add-on) or a standalone MPD connection (`MpdBackend`, the
+  OpenWrt path).
 - **Same origin, separate code.** No volumio-ytcr source code is embedded;
   only its `volumio-yt-support` dependency tarball is fetched (pinned in
   `package.json`). `yt-cast-receiver` itself is the same library volumio-ytcr
@@ -151,31 +163,47 @@ or `error`.
 1. The phone discovers the DIAL device and opens a Lounge session; the
    sender's `play` / `setPlaylist` messages are handled by `yt-cast-receiver`
    (`YouTubeApp`), which calls the `Player` methods.
-2. `MPVPlayer.doPlay(video, position)` calls `resolveStream(video)`:
+2. `CastPlayer.doPlay(video, position)` calls `resolveStream(video)`:
    Innertube through `volumio-yt-support` first, then the yt-dlp worker, then
    the `yt-dlp` binary as a last resort. The result is cached per video id
    (4 min) and in-flight requests are shared (a second caller awaiting an
    in-flight resolution receives the URL string, not the internal result
    object).
-3. `loadUrl()` runs `mpv loadfile … replace` over JSON IPC, waits for the
-   `file-loaded` event (or an error, up to 8 s), reads `duration`, seeks if
-   needed and unpauses. A failed load is retried once after re-resolving the
-   track with a fresh URL. When the track has to be opened fresh, the volume
-   and mute state are applied again.
+3. `loadUrl()` asks the backend to load the URL: the mpv backend runs
+   `loadfile … replace` over JSON IPC and waits for `file-loaded` (or an
+   error, up to 8 s); the MPD backend clears the queue, adds the URL with
+   `addid`, starts it with `playid`, and waits until MPD reports it playing
+   (state `play`, matching song id, audio/elapsed advancing). `CastPlayer`
+   then reads `duration`, seeks if needed, applies volume and unpauses. A
+   failed load is retried once after re-resolving the track with a fresh URL.
 4. While a track plays, `prefetchNext()` resolves the next video in the queue
    (`queue.getState().next` / `autoplay`) and `preloadTrack()` appends its URL
-   to mpv's playlist, so the next track is already downloaded when this one
-   ends (see [Preloading the next track](#preloading-the-next-track)).
+   to the backend queue (mpv `loadfile … append` + `playlist-next`, or MPD
+   `addid` + `playid`), so the next track is already queued when this one ends
+   (see [Preloading the next track](#preloading-the-next-track)).
 5. The phone's progress bar is fed by the `state` events `yt-cast-receiver`
    emits plus a 5 s `notifyExternalStateChange()` tick with the real position
-   from mpv.
+   from the backend.
 
-`MPVPlayer` keeps a single persistent `mpv` process (`Mpv`): it starts mpv
+`MpvBackend` keeps a single persistent `mpv` process (`Mpv`): it starts mpv
 with `--audio-device` only when `YMCR_AUDIO_DEVICE`/`--audio-device` is set,
 creates/uses the JSON IPC Unix socket (`YMCR_MPV_SOCK`, default under the
 system temp dir), reconnects/waits for the socket at start-up, and surfaces
 mpv errors. mpv runs without video output; audio is decoded to the selected
 sink.
+
+`MpdBackend` connects to the already running MPD daemon (used by `auto` when
+mpv is not installed, or via `--backend mpd`) over a Unix socket (`YMCR_MPD_SOCKET` or auto-detected
+`/run/mpd/socket` / `/var/run/mpd/socket`) or TCP (`YMCR_MPD_HOST`/`YMCR_MPD_PORT`,
+optional `YMCR_MPD_PASSWORD`). On start it saves and disables MPD's
+repeat/random/single/consume/crossfade options; on close it stops/clears the
+queue it used, restores those options and disconnects — it never spawns or
+kills MPD. A separate `idle player` connection detects natural end-of-track
+and preloaded-entry auto-advance; MPD's queue (`addid`/`playid`/`deleteid`)
+maps the preload logic. If MPD restarts, the idle loop reconnects and
+re-syncs status. MPD has no equivalent of mpv's per-file error events, so load
+failure is detected by playback not starting/stopping during `playid` and
+retried with a fresh URL.
 
 ### Stream resolution (Innertube and fallbacks)
 
@@ -325,9 +353,9 @@ What happens on the cancelled `play()` depends on the track (see
 
 While a track plays, `prefetchNext()` resolves the next track's stream URL
 (Innertube, or the yt-dlp worker) and `preloadTrack()` appends it to mpv's
-playlist with `loadfile <url> append`. mpv's `--prefetch-playlist` (on by
-default) opens that stream in the background, so switching to it later is
-nearly instantaneous:
+playlist with `loadfile <url> append`. The receiver starts mpv with
+`--prefetch-playlist=yes` (mpv defaults this to `no`) so mpv opens that stream
+in the background, making later switching nearly instantaneous:
 
 - **Manual Next** (`playlist-next weak`): mpv was still on the old entry
   (the soft stop left it playing), so `loadUrl()` checks the playlist's
@@ -367,8 +395,11 @@ clone it (`npm install` creates `node_modules` there).
 |---|---|
 | `bin/youtube-music-cast-receiver.js` | CLI entry (`--help`, options set `YMCR_*`) |
 | `lib/receiver.js` | Receiver entry/orchestrator and library API (`start({ onState })`) |
-| `lib/player.js` | `MPVPlayer` playback, soft stop, volume and position |
-| `lib/player-preload.js` | Prefetch/preload and queue-change handling for `MPVPlayer` |
+| `lib/player.js` | `CastPlayer` playback logic (soft stop, volume, position), `MPVPlayer`/`MPDPlayer`, `createPlayer` |
+| `lib/player-preload.js` | Prefetch/preload and queue-change handling (backend-neutral) |
+| `lib/backends/mpv.js` | `MpvBackend`: mpv playlist/load/events over JSON IPC |
+| `lib/backends/mpd.js` | `MpdBackend`: MPD playback, preload, status/idle handling |
+| `lib/mpd-client.js` | Minimal MPD protocol client (`MpdClient`, quoting/parsing) |
 | `lib/mpv.js` | `Mpv` persistent process and JSON IPC |
 | `lib/stream-resolver.js` | Innertube + yt-dlp stream resolution and URL cache |
 | `lib/ytdlp-worker.js` | Persistent yt-dlp Python worker manager |
@@ -378,8 +409,8 @@ clone it (`npm install` creates `node_modules` there).
 | `lib/yt-cast.js`, `lib/datastore.js` | `yt-cast-receiver` loader and `FileDataStore` |
 | `lib/web.js`, `lib/web/status.{html,css,js}` | Built-in read-only status/pairing page, static assets and `/api/state` endpoint |
 | `ytdlp-worker.py` | Persistent yt-dlp helper |
-| `test/youtube-receiver.js`, `test/helpers/`, `test/web.js`, `test/worker.js`, `test/cli.js` | Receiver core orchestrator plus child test scripts/stubs, web page, worker and CLI tests |
-| `<YMCR_DATA_DIR>/state.json` | Published state (pairing code, status, senders, track, pos/dur, error) |
+| `test/youtube-receiver.js`, `test/mpd-receiver.js`, `test/helpers/`, `test/web.js`, `test/worker.js`, `test/cli.js` | Receiver core orchestrators (mpv + MPD backends) with child test scripts/stubs (fake mpv / fake MPD / fake yt-dlp), web page, worker and CLI tests |
+| `YMCR_STATE_FILE` (default `<YMCR_DATA_DIR>/state.json`) | Published state (pairing code, status, senders, track, pos/dur, error); can point at tmpfs on OpenWrt |
 | `<YMCR_DATA_DIR>/datastore.json` | yt-cast-receiver session/screen identity |
 | `<YMCR_DATA_DIR>/volume.json` | Remembered cast volume when persistence is on |
 | `<YMCR_DATA_DIR>/cookies.txt` | Optional account cookie file (override with `YMCR_COOKIES`) |
@@ -399,9 +430,15 @@ variable before loading the core:
 
 | Variable | Default | Meaning |
 |---|---|---|
+| `YMCR_BACKEND` | `auto` | Playback backend: `auto` (mpv if installed, else mpd), `mpd` or `mpv` |
 | `YMCR_NAME` | `YouTube Music Cast` | Advertised name in the Cast list |
 | `YMCR_DATA_DIR` | `$XDG_DATA_HOME/youtube-music-cast-receiver` | State/datastore/volume/cookie directory |
-| `YMCR_AUDIO_DEVICE` | empty | mpv `--audio-device` value; empty = system default PulseAudio/PipeWire/ALSA sink |
+| `YMCR_STATE_FILE` | `<YMCR_DATA_DIR>/state.json` | Published state JSON path |
+| `YMCR_AUDIO_DEVICE` | empty | mpv only: `--audio-device` value; empty = system default PulseAudio/PipeWire/ALSA sink |
+| `YMCR_MPD_SOCKET` | auto (`/run/mpd/socket`, `/var/run/mpd/socket`) | MPD Unix socket (else TCP host/port) |
+| `YMCR_MPD_HOST` | `127.0.0.1` | MPD TCP host |
+| `YMCR_MPD_PORT` | `6600` | MPD TCP port |
+| `YMCR_MPD_PASSWORD` | empty | MPD password |
 | `YMCR_DIAL_PORT` | `8099` | DIAL/SSDP port |
 | `YMCR_VOLUME` | `100` | Initial cast volume percentage (0–100) |
 | `YMCR_VOLUME_PERSIST` | `1` | `0` = return to `YMCR_VOLUME` on every reconnect |
@@ -446,11 +483,17 @@ RoomCurve receiver add-on JSON (`receivers/youtube-music.json`).
   end-of-queue behaviour, preload/append/playlist-next, queue cache hits,
   volume defaults/persistence/control and `volume.json`, cookie parsing and
   state file writes.
+- `node test/mpd-receiver.js` — same core checks against the real `MPDPlayer`
+  and a fake MPD protocol server over a Unix socket: preload/auto-advance,
+  pause/seek/stop, volume/mute, queue ownership and graceful close without
+  killing MPD.
 - `node test/web.js` — status/pairing page (`/`) and `/api/state`, headers,
   method restrictions, 404 and disabled-port mode.
 - `node test/worker.js` — early-exiting yt-dlp worker and late stdin writes fail
   gracefully without an unhandled EPIPE.
-- `node test/cli.js` — `--help`, `--version`, unknown options.
+- `node test/cli.js` — `--help`, `--version`, unknown options, backend and
+  MPD option validation, default backend `auto` (mpv when installed, else
+  MPD).
 
 ## Caveats
 
@@ -465,6 +508,13 @@ RoomCurve receiver add-on JSON (`receivers/youtube-music.json`).
   receiver off the public internet.
 - **One cast at a time**: DIAL advertises a single device name on port 8099;
   do not run a second receiver on the same host with the same port.
+- **OpenWrt**: use `mpd-full` with FFmpeg/Opus/AAC decoders, Node.js >= 20,
+  Python/yt-dlp, CA certificates and NTP; ship prebuilt `node_modules`. The
+  receiver owns MPD's queue/volume while active; run a dedicated MPD instance
+  if MPD is shared with other clients. Point `YMCR_STATE_FILE` at tmpfs to
+  avoid frequent status-file writes on flash. Allow TCP 8099 and UDP 1900 on
+  the LAN; Wi-Fi multicast isolation can break SSDP discovery (use the TV
+  code then).
 - **Audio device**: with no `YMCR_AUDIO_DEVICE`, mpv follows the system
   default PulseAudio/PipeWire sink; if the desktop changes the default sink,
   the receiver follows it. Set `YMCR_AUDIO_DEVICE=pulse/<sink>` (or another

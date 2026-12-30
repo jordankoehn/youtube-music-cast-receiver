@@ -8,15 +8,25 @@ const pkg = require('../package.json');
 function usage() {
   return `Usage: youtube-music-cast-receiver [options]
 
-Headless YouTube / YouTube Music cast receiver using yt-cast-receiver + mpv.
-By default it plays to the system default PulseAudio/PipeWire sink.
+Headless YouTube / YouTube Music cast receiver using yt-cast-receiver + mpv
+or MPD. The default auto picks mpv when installed, otherwise MPD (native on
+OpenWrt; connects to the running MPD daemon).
 
 Options:
+  --backend <auto|mpd|mpv>  Playback backend (default: auto = mpv if installed,
+                            else mpd)
   --name <name>             Advertised name (default: YouTube Music Cast)
   --data-dir <dir>          Data dir for state/datastore/volume/cookies
                             (default: $XDG_DATA_HOME/youtube-music-cast-receiver)
-  --audio-device <device>   mpv --audio-device value, e.g. pulse/roomcurve or alsa/default;
-                            omit to use the system default output
+  --state-file <file>       Status JSON path, e.g. /tmp/state.json on OpenWrt;
+                            default is <data-dir>/state.json
+  --audio-device <device>   mpv only: mpv --audio-device value, e.g.
+                            pulse/roomcurve or alsa/default; omit for default output
+  --mpd-socket <path>       MPD Unix socket (default: probe /run/mpd/socket,
+                            /var/run/mpd/socket, else use host/port)
+  --mpd-host <host>         MPD TCP host when no socket is used (default: 127.0.0.1)
+  --mpd-port <port>         MPD TCP port when no socket is used (default: 6600)
+  --mpd-password <pw>       MPD password, if configured
   --dial-port <port>        DIAL/SSDP port (default: 8099)
   --volume <0-100>          Initial cast volume reported to the phone (default: 100)
   --no-volume-persist       Every reconnect returns to --volume
@@ -52,9 +62,26 @@ function parseArgs(args) {
       return args[++i];
     };
     switch (a) {
+      case '--backend': {
+        const b = String(next()).trim().toLowerCase();
+        if (!['auto', 'mpd', 'mpv'].includes(b)) throw new Error('invalid backend: ' + b + ' (expected auto, mpd or mpv)');
+        set('YMCR_BACKEND', b);
+        break;
+      }
       case '--name': set('YMCR_NAME', next()); break;
       case '--data-dir': set('YMCR_DATA_DIR', path.resolve(next())); break;
+      case '--state-file': set('YMCR_STATE_FILE', path.resolve(next())); break;
       case '--audio-device': set('YMCR_AUDIO_DEVICE', next()); break;
+      case '--mpd-socket': set('YMCR_MPD_SOCKET', path.resolve(next())); break;
+      case '--mpd-host': set('YMCR_MPD_HOST', next()); break;
+      case '--mpd-port': {
+        const val = next();
+        const port = Number(val);
+        if (!Number.isInteger(port) || port <= 0 || port > 65535) throw new Error('invalid MPD port: ' + val);
+        set('YMCR_MPD_PORT', port);
+        break;
+      }
+      case '--mpd-password': set('YMCR_MPD_PASSWORD', next()); break;
       case '--dial-port': set('YMCR_DIAL_PORT', next()); break;
       case '--volume': set('YMCR_VOLUME', next()); break;
       case '--volume-persist': set('YMCR_VOLUME_PERSIST', '1'); break;

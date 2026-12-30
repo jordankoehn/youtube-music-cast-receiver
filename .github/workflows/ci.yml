@@ -14,8 +14,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Receiver state machine, volume, cookies and state file
+      - name: Receiver state machine (mpv), volume, cookies and state file
         run: node test/youtube-receiver.js
+      - name: Receiver state machine (MPD backend)
+        run: node test/mpd-receiver.js
       - name: Status/pairing web page
         run: node test/web.js
       - name: CLI option parsing
